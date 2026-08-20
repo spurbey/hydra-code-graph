@@ -53,15 +53,14 @@ class GraphQueries:
             "RETURN t.qualified_name AS qualified_name, t.file_path AS file_path"
         )
 
-    async def get_co_changes(self, vid: int, min_jaccard: float = 0.2) -> list[dict]:
+    async def get_co_changes(self, vid: int) -> list[dict]:
         return await self._client.run_async(
             f"MATCH (f:Function {{id: {vid}}})-[c:CO_CHANGES]->(g:Function) "
-            "WHERE c.jaccard >= $min_jaccard "
+            "WHERE c.count >= 3 AND c.jaccard >= 0.2 "
             "RETURN g.qualified_name AS qualified_name, g.file_path AS file_path, "
             "c.count AS count, c.jaccard AS jaccard "
-            "ORDER BY c.jaccard "
-            "LIMIT 10",
-            min_jaccard=min_jaccard,
+            "ORDER BY c.jaccard DESC "
+            "LIMIT 10"
         )
 
     async def get_community(self, vid: int) -> dict | None:
@@ -117,26 +116,28 @@ class GraphQueries:
             path=file_path,
         )
 
-    async def get_direct_dependents(self, func_ids: list[int]) -> list[dict]:
-        id_list = ", ".join(str(i) for i in func_ids)
-        return await self._client.run_async(
-            f"MATCH (caller:Function)-[:CALLS]->(f:Function) "
-            f"WHERE f.id IN [{id_list}] "
-            "RETURN DISTINCT caller.qualified_name AS qualified_name, "
-            "caller.file_path AS file_path "
-            "LIMIT 50"
-        )
+    async def get_direct_dependents_for_file(self, file_path: str,
+                                              exclude_files: list[str]) -> list[dict]:
+        """Find functions calling into a changed file, excluding functions in changed files."""
+        rows = await self.get_functions_in_file(file_path)
+        result = []
+        for row in rows:
+            vid = node_id(f"unknown:func:{row['qualified_name']}")
+            callers = await self.get_callers(vid)
+            for c in callers:
+                if c["file_path"] not in exclude_files:
+                    result.append(c)
+        return result
 
-    async def get_coupled_functions(self, func_ids: list[int],
-                                    min_jaccard: float = 0.3) -> list[dict]:
-        id_list = ", ".join(str(i) for i in func_ids)
-        return await self._client.run_async(
-            f"MATCH (f:Function)-[c:CO_CHANGES]->(g:Function) "
-            f"WHERE f.id IN [{id_list}] "
-            "AND c.jaccard >= $min_jaccard "
-            "RETURN DISTINCT g.qualified_name AS qualified_name, "
-            "g.file_path AS file_path, c.count AS count, c.jaccard AS jaccard "
-            "ORDER BY c.jaccard "
-            "LIMIT 20",
-            min_jaccard=min_jaccard,
-        )
+    async def get_coupled_for_file(self, file_path: str,
+                                   exclude_files: list[str]) -> list[dict]:
+        """Find historically coupled functions not in the changed files."""
+        rows = await self.get_functions_in_file(file_path)
+        result = []
+        for row in rows:
+            vid = node_id(f"unknown:func:{row['qualified_name']}")
+            coupled = await self.get_co_changes(vid)
+            for c in coupled:
+                if c["file_path"] not in exclude_files:
+                    result.append(c)
+        return result

@@ -10,10 +10,19 @@ from hcg.graph.queries import GraphQueries
 REPO = "test-queries"
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def setup():
     client = HydraClient()
     q = GraphQueries(client)
+
+    keys = [
+        make_function_key(REPO, "auth.service.handle_reconnect"),
+        make_function_key(REPO, "auth.validators.validate_session"),
+        make_function_key(REPO, "tests.test_auth.test_reconnect"),
+    ]
+    for key in keys:
+        nid = node_id(key)
+        client.run(f"MATCH (n {{id: {nid}}}) DETACH DELETE n")
 
     functions = [
         FunctionRow(REPO, "auth.service.handle_reconnect", "handle_reconnect",
@@ -45,6 +54,9 @@ def setup():
 
 def test_resolve_by_qualified_name(setup):
     client, q = setup
+    nid = node_id(make_function_key(REPO, "auth.service.handle_reconnect"))
+    direct = client.run(f"MATCH (f:Function {{id: {nid}}}) RETURN f.name AS name")
+    assert direct, f"node not found directly, nid={nid}"
     result = asyncio.run(q.resolve_by_qualified_name(
         "auth.service.handle_reconnect", REPO
     ))

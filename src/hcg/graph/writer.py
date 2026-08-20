@@ -283,7 +283,7 @@ def write_pull_requests(client: HydraClient, rows: list[PullRequestRow]) -> None
         client.run_batch(q, [
             {
                 "vid": node_id(make_pr_key(r.repo_id, r.source, r.number)),
-                "external_id": f"{r.source.upper()}-PR-{r.number}",
+                "external_id": f"GH-PR-{r.number}",
                 "source": r.source,
                 "title": r.title,
                 "body": r.body,

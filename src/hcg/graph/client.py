@@ -36,6 +36,7 @@ class HydraClient:
         namespace: str = "default",
         cell_id: str = "cell-0",
     ):
+        self._base_url = base_url
         self._endpoint = f"{base_url}/v1/graphs/{graph_id}/query"
         self._headers = {
             "Authorization": f"Bearer {token}",
@@ -85,10 +86,7 @@ class HydraClient:
 
     def health_check(self) -> bool:
         try:
-            httpx.get(
-                self._endpoint.replace("/v1/graphs/default/query", "/healthz"),
-                timeout=5,
-            )
+            httpx.get(f"{self._base_url}/healthz", timeout=5)
             return True
         except Exception:
             return False
