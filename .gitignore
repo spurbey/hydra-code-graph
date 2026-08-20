@@ -25,6 +25,9 @@ htmlcov/
 # HydraDB sidecar and runtime artifacts
 .hcg/
 
+# Docs live outside version control
+docs/
+
 # OS
 .DS_Store
 Thumbs.db
