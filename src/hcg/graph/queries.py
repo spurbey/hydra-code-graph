@@ -1,7 +1,12 @@
 """Read queries for MCP tools. All methods are async for parallel execution."""
 
+import re
+
 from .client import HydraClient
 from .schema import node_id
+
+# entity_key charset: {repo}:func:{dotted.name} etc. Quotes are never valid.
+_ENTITY_KEY_RE = re.compile(r"^[A-Za-z0-9_./:-]+$")
 
 
 class GraphQueries:
@@ -12,7 +17,8 @@ class GraphQueries:
         nid = node_id(f"{repo_id}:func:{qname}")
         rows = await self._client.run_async(
             f"MATCH (f:Function {{id: {nid}}}) "
-            "RETURN f.qualified_name AS qualified_name, f.name AS name, "
+            "RETURN f.entity_key AS entity_key, "
+            "f.qualified_name AS qualified_name, f.name AS name, "
             "f.file_path AS file_path, f.signature AS signature, "
             "f.start_line AS start_line, f.end_line AS end_line, "
             "f.is_async AS is_async"
@@ -24,7 +30,8 @@ class GraphQueries:
     async def resolve_by_name_prefix(self, prefix: str) -> list[dict]:
         return await self._client.run_async(
             "MATCH (f:Function) WHERE f.name STARTS WITH $prefix "
-            "RETURN f.qualified_name AS qualified_name, f.name AS name, "
+            "RETURN f.entity_key AS entity_key, "
+            "f.qualified_name AS qualified_name, f.name AS name, "
             "f.file_path AS file_path, f.signature AS signature "
             "LIMIT 10",
             prefix=prefix,
@@ -97,21 +104,24 @@ class GraphQueries:
         )
         return rows[0]["n"] > 0 if rows else False
 
-    async def get_blast_radius(self, qualified_name: str, max_depth: int = 3,
+    async def get_blast_radius(self, entity_key: str, max_depth: int = 3,
                                max_results: int = 100) -> list[dict]:
         """Functions that (transitively) call the given function.
 
-        Selects via `qualified_name` because MSpaths `sourceValues` must be a
-        literal string list (param-in-array is rejected by HydraDB) and node
-        ids are numeric. Counts paths client-side — `RETURN count(*)` after
-        `YIELD path` is rejected.
+        Selects via `entity_key` (repo-scoped string key) because MSpaths
+        `sourceValues` must be a literal string list (param-in-array is rejected
+        by HydraDB) and `qualified_name` alone can match nodes from other repos.
+        Counts paths client-side — `RETURN count(*)` after `YIELD path` is
+        rejected.
         """
+        if not _ENTITY_KEY_RE.fullmatch(entity_key):
+            raise ValueError(f"invalid entity_key: {entity_key!r}")
         depth = min(max_depth, 3)
         limit = min(max_results, 100)
         return await self._client.run_async(
             f"CALL algo.MSpaths({{"
-            f"  sourceLabel: 'Function', sourceProperty: 'qualified_name', "
-            f"  sourceValues: ['{qualified_name}'],"
+            f"  sourceLabel: 'Function', sourceProperty: 'entity_key', "
+            f"  sourceValues: ['{entity_key}'],"
             f"  relTypes: ['CALLS'], relDirection: 'incoming',"
             f"  maxLen: {depth}, pathCount: 5, resultLimit: {limit}"
             f"}}) YIELD path RETURN path"
@@ -160,3 +170,61 @@ class GraphQueries:
             path=file_path,
         )
         return [r for r in rows if r["file_path"] not in exclude_files]
+
+
+# ---------------------------------------------------------------------------
+# algo.MSpaths payload decoding
+# ---------------------------------------------------------------------------
+
+_VARIANT_KEYS = {
+    "String", "Integer", "Float", "Boolean", "Null",
+    "StringArray", "IntegerArray", "FloatArray",
+}
+
+
+def _unwrap_variants(value):
+    """Unwrap HydraDB variant-tagged property values inside path objects.
+
+    Plain properties come back as `{"String": "..."}`, `{"Integer": 5}`, etc.
+    (the client's `_unwrap` only handles top-level `{type, value}` rows).
+    """
+    if isinstance(value, dict) and len(value) == 1:
+        for tag, inner in value.items():
+            if tag in _VARIANT_KEYS:
+                return inner
+    if isinstance(value, dict):
+        return {k: _unwrap_variants(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_unwrap_variants(v) for v in value]
+    return value
+
+
+def decode_ms_paths(paths: list[dict]) -> list[dict]:
+    """Flatten algo.MSpaths path payloads into a usable shape.
+
+    Each entry becomes `{"nodes": [...], "relationships": [...]}` where node
+    entries carry `id`, `labels`, and unwrapped `properties`, and relationship
+    entries carry `edge_type`, `src`, `dst`, and unwrapped `properties`.
+    """
+    result = []
+    for record in paths:
+        raw = record.get("path") or record
+        nodes = [
+            {
+                "id": n.get("id"),
+                "labels": n.get("labels", []),
+                "properties": _unwrap_variants(n.get("properties", {})),
+            }
+            for n in raw.get("nodes", [])
+        ]
+        relationships = [
+            {
+                "edge_type": r.get("edge_type"),
+                "src": r.get("src"),
+                "dst": r.get("dst"),
+                "properties": _unwrap_variants(r.get("properties", {})),
+            }
+            for r in raw.get("relationships", [])
+        ]
+        result.append({"nodes": nodes, "relationships": relationships})
+    return result

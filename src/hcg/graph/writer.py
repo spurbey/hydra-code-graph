@@ -120,7 +120,8 @@ def write_functions(client: HydraClient, rows: list[FunctionRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Function, n.qualified_name = row.qualified_name, "
+        "SET n:Function, n.entity_key = row.entity_key, "
+        "n.qualified_name = row.qualified_name, "
         "n.name = row.name, n.file_path = row.file_path, "
         "n.start_line = row.start_line, n.end_line = row.end_line, "
         "n.signature = row.signature, n.is_async = row.is_async, "
@@ -131,6 +132,7 @@ def write_functions(client: HydraClient, rows: list[FunctionRow]) -> None:
         client.run_batch(q, [
             {
                 "vid": node_id(make_function_key(r.repo_id, r.qualified_name)),
+                "entity_key": make_function_key(r.repo_id, r.qualified_name),
                 "qualified_name": r.qualified_name,
                 "name": r.name,
                 "file_path": r.file_path,
@@ -150,13 +152,15 @@ def write_files(client: HydraClient, rows: list[FileRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:File, n.file_path = row.file_path, "
+        "SET n:File, n.entity_key = row.entity_key, "
+        "n.file_path = row.file_path, "
         "n.language = row.language, n.size_lines = row.size_lines"
     )
     for batch in _batched(rows):
         client.run_batch(q, [
             {
                 "vid": node_id(make_file_key(r.repo_id, r.file_path)),
+                "entity_key": make_file_key(r.repo_id, r.file_path),
                 "file_path": r.file_path,
                 "language": r.language,
                 "size_lines": r.size_lines,
@@ -169,7 +173,8 @@ def write_classes(client: HydraClient, rows: list[ClassRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Class, n.qualified_name = row.qualified_name, "
+        "SET n:Class, n.entity_key = row.entity_key, "
+        "n.qualified_name = row.qualified_name, "
         "n.name = row.name, n.file_path = row.file_path, "
         "n.start_line = row.start_line, n.end_line = row.end_line"
     )
@@ -177,6 +182,7 @@ def write_classes(client: HydraClient, rows: list[ClassRow]) -> None:
         client.run_batch(q, [
             {
                 "vid": node_id(make_class_key(r.repo_id, r.qualified_name)),
+                "entity_key": make_class_key(r.repo_id, r.qualified_name),
                 "qualified_name": r.qualified_name,
                 "name": r.name,
                 "file_path": r.file_path,
@@ -191,12 +197,14 @@ def write_modules(client: HydraClient, rows: list[ModuleRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Module, n.module_path = row.module_path, n.is_external = row.is_external"
+        "SET n:Module, n.entity_key = row.entity_key, "
+        "n.module_path = row.module_path, n.is_external = row.is_external"
     )
     for batch in _batched(rows):
         client.run_batch(q, [
             {
                 "vid": node_id(make_module_key(r.repo_id, r.module_path)),
+                "entity_key": make_module_key(r.repo_id, r.module_path),
                 "module_path": r.module_path,
                 "is_external": r.is_external,
             }
@@ -208,7 +216,8 @@ def write_commits(client: HydraClient, rows: list[CommitRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Commit, n.sha = row.sha, n.message = row.message, "
+        "SET n:Commit, n.entity_key = row.entity_key, "
+        "n.sha = row.sha, n.message = row.message, "
         "n.author_name = row.author_name, n.author_email = row.author_email, "
         "n.timestamp = row.timestamp, n.embed_text_hash = row.embed_text_hash"
     )
@@ -216,6 +225,7 @@ def write_commits(client: HydraClient, rows: list[CommitRow]) -> None:
         client.run_batch(q, [
             {
                 "vid": node_id(make_commit_key(r.repo_id, r.sha)),
+                "entity_key": make_commit_key(r.repo_id, r.sha),
                 "sha": r.sha,
                 "message": r.message,
                 "author_name": r.author_name,
@@ -231,7 +241,8 @@ def write_issues(client: HydraClient, rows: list[IssueRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Issue, n.external_id = row.external_id, n.source = row.source, "
+        "SET n:Issue, n.entity_key = row.entity_key, "
+        "n.external_id = row.external_id, n.source = row.source, "
         "n.title = row.title, n.body = row.body, n.state = row.state, "
         "n.labels = row.labels, n.url = row.url, n.created_at = row.created_at, "
         "n.closed_at = row.closed_at, n.embed_text_hash = row.embed_text_hash"
@@ -240,6 +251,7 @@ def write_issues(client: HydraClient, rows: list[IssueRow]) -> None:
         client.run_batch(q, [
             {
                 "vid": node_id(make_issue_key(r.repo_id, r.source, r.external_id)),
+                "entity_key": make_issue_key(r.repo_id, r.source, r.external_id),
                 "external_id": r.external_id,
                 "source": r.source,
                 "title": r.title,
@@ -259,12 +271,14 @@ def write_authors(client: HydraClient, rows: list[AuthorRow]) -> None:
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:Author, n.email = row.email, n.name = row.name, n.username = row.username"
+        "SET n:Author, n.entity_key = row.entity_key, "
+        "n.email = row.email, n.name = row.name, n.username = row.username"
     )
     for batch in _batched(rows):
         client.run_batch(q, [
             {
                 "vid": node_id(make_author_key(r.repo_id, r.email)),
+                "entity_key": make_author_key(r.repo_id, r.email),
                 "email": r.email,
                 "name": r.name,
                 "username": r.username,
@@ -277,7 +291,8 @@ def write_pull_requests(client: HydraClient, rows: list[PullRequestRow]) -> None
     q = (
         "UNWIND $rows AS row "
         "MERGE (n {id: row.vid}) "
-        "SET n:PullRequest, n.external_id = row.external_id, n.source = row.source, "
+        "SET n:PullRequest, n.entity_key = row.entity_key, "
+        "n.external_id = row.external_id, n.source = row.source, "
         "n.title = row.title, n.body = row.body, n.state = row.state, "
         "n.base_branch = row.base_branch, n.head_branch = row.head_branch, "
         "n.url = row.url, n.merged_at = row.merged_at"
@@ -286,6 +301,7 @@ def write_pull_requests(client: HydraClient, rows: list[PullRequestRow]) -> None
         client.run_batch(q, [
             {
                 "vid": node_id(make_pr_key(r.repo_id, r.source, r.number)),
+                "entity_key": make_pr_key(r.repo_id, r.source, r.number),
                 "external_id": f"GH-PR-{r.number}",
                 "source": r.source,
                 "title": r.title,

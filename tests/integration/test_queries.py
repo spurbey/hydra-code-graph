@@ -8,7 +8,7 @@ from hcg.graph.writer import (
     FunctionRow, CallEdge, CoChangeEdge,
     write_functions, write_calls, write_co_changes,
 )
-from hcg.graph.queries import GraphQueries
+from hcg.graph.queries import GraphQueries, decode_ms_paths
 
 REPO = "test-queries"
 
@@ -138,6 +138,33 @@ def test_get_coupled_for_file(setup):
 
 def test_get_blast_radius(setup):
     _, q = setup
-    # handle_reconnect (auth/service.py) calls validate_session (auth/validators.py)
-    paths = asyncio.run(q.get_blast_radius("auth.validators.validate_session"))
+    # handle_reconnect (auth/service.py) calls validate_session (auth/validators.py).
+    # Select by entity_key so a stale node with the same qualified_name in
+    # another repo cannot be matched.
+    paths = asyncio.run(q.get_blast_radius(
+        f"{REPO}:func:auth.validators.validate_session"
+    ))
     assert len(paths) >= 1
+
+    decoded = decode_ms_paths(paths)
+    caller_names = set()
+    for path in decoded:
+        for n in path["nodes"]:
+            caller_names.add(n["properties"].get("qualified_name"))
+    assert "auth.service.handle_reconnect" in caller_names
+    # repo-scoped: the stale dograh node with the same qualified_name is excluded
+    assert "auth.service.AuthService.handle_reconnect" not in caller_names
+
+    # each path terminates at the target function (path node ids are HydraDB's
+    # internal vertex ids, so identify it via entity_key)
+    target_key = f"{REPO}:func:auth.validators.validate_session"
+    for path in decoded:
+        assert any(
+            n["properties"].get("entity_key") == target_key for n in path["nodes"]
+        ), "path must include the target function"
+
+
+def test_get_blast_radius_rejects_bad_entity_key(setup):
+    _, q = setup
+    with pytest.raises(ValueError):
+        asyncio.run(q.get_blast_radius("auth' OR '1'='1"))
