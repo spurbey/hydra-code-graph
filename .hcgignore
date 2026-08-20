@@ -1,0 +1,16 @@
+# hydra-code-graph ignore file — paths skipped during ingestion
+__pycache__/
+*.pyc
+.eggs/
+dist/
+build/
+node_modules/
+.venv/
+venv/
+.git/
+.vscode/
+.idea/
+.DS_Store
+.coverage
+.pytest_cache/
+.hcg/

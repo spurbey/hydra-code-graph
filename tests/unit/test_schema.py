@@ -1,42 +1,36 @@
-"""Unit tests for HydraDB graph schema constants and generators"""
-
-from hcg.graph.schema import make_author_id
-from hcg.graph.schema import str_to_int_id
-from hcg.graph.schema import make_edge_id
-from hcg.graph.schema import make_function_id
-
-def test_make_id_functions():
-    """Verify that ID generators produce correctly formatted deterministic strings."""
-    
-    # Test function ID
-    func_id = make_function_id("dograh", "auth.service.handle_reconnect")
-    assert func_id == "dograh:func:auth.service.handle_reconnect"
-    
-    # Test author ID
-    author_id = make_author_id("dograh", "alice@example.com")
-    assert author_id == "dograh:author:alice@example.com"
-    
-    # Test edge ID
-    edge_id = make_edge_id(func_id, "CALLS", "dograh:func:auth.validators.validate_session")
-    assert edge_id == "dograh:func:auth.service.handle_reconnect:CALLS:dograh:func:auth.validators.validate_session"
+from hcg.graph.schema import node_id, edge_id, make_function_key, make_author_key
 
 
-def test_str_to_int_id():
-    """Verify deterministic conversion of strings to positive 64-bit integers."""
-    
-    key1 = "dograh:func:auth.service.handle_reconnect"
-    key2 = "dograh:func:auth.validators.validate_session"
-    
-    # 1. Must be deterministic (same input -> same output)
-    assert str_to_int_id(key1) == str_to_int_id(key1)
-    
-    # 2. Must produce different IDs for different inputs
-    assert str_to_int_id(key1) != str_to_int_id(key2)
-    
-    # 3. Must be strictly positive
-    assert str_to_int_id(key1) > 0
-    assert str_to_int_id(key2) > 0
-    
-    # 4. Must fit within 63 bits (since we mask it with 0x7FFFFFFFFFFFFFFF)
-    max_val = 0x7FFFFFFFFFFFFFFF
-    assert str_to_int_id(key1) <= max_val
+def test_node_id_is_deterministic():
+    key = "dograh:func:auth.service.handle_reconnect"
+    assert node_id(key) == node_id(key)
+
+
+def test_node_id_is_positive():
+    assert node_id("dograh:func:hello") > 0
+
+
+def test_node_id_differs_for_different_keys():
+    a = node_id("dograh:func:hello")
+    b = node_id("dograh:func:world")
+    assert a != b
+
+
+def test_node_id_fits_in_63_bits():
+    assert node_id("dograh:func:hello") <= 0x7FFFFFFFFFFFFFFF
+
+
+def test_edge_id_differs_by_direction():
+    fwd = edge_id("dograh:func:a", "CALLS", "dograh:func:b")
+    rev = edge_id("dograh:func:b", "CALLS", "dograh:func:a")
+    assert fwd != rev
+
+
+def test_make_function_key():
+    key = make_function_key("dograh", "auth.service.handle_reconnect")
+    assert key == "dograh:func:auth.service.handle_reconnect"
+
+
+def test_make_author_key():
+    key = make_author_key("dograh", "alice@example.com")
+    assert key == "dograh:author:alice@example.com"

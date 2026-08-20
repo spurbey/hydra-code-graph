@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "hydra-code-graph": {
+      "command": "hcg",
+      "args": ["serve"],
+      "env": {
+        "HYDRADB_URL": "http://localhost:7474",
+        "HYDRADB_TOKEN": "local-development-token-32-bytes",
+        "HCG_REPO_PATH": "."
+      }
+    }
+  }
+}
