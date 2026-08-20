@@ -21,10 +21,12 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
-def _parse_response(data: dict) -> list[dict]:
+def _parse_response(data: dict) -> tuple[list[dict], str | None]:
     columns = data.get("columns", [])
     rows = data.get("rows", [])
-    return [dict(zip(columns, (_unwrap(v) for v in row))) for row in rows]
+    bookmark = data.get("bookmark")
+    records = [dict(zip(columns, (_unwrap(v) for v in row))) for row in rows]
+    return records, bookmark
 
 
 class HydraClient:
@@ -44,11 +46,14 @@ class HydraClient:
             "Content-Type": "application/json",
         }
         self._cell_id = cell_id
+        self._last_bookmark: str | None = None
 
     def _payload(self, query: str, params: dict) -> dict:
         p = {"cell_id": self._cell_id, "query": query}
         if params:
             p["parameters"] = params
+        if self._last_bookmark:
+            p["bookmark"] = self._last_bookmark
         return p
 
     def run(self, query: str, **params) -> list[dict]:
@@ -64,7 +69,10 @@ class HydraClient:
             raise HydraError(f"{e.response.status_code}: {e.response.text}") from e
         except httpx.RequestError as e:
             raise HydraError(f"connection failed: {e}") from e
-        return _parse_response(resp.json())
+        records, bookmark = _parse_response(resp.json())
+        if bookmark:
+            self._last_bookmark = bookmark
+        return records
 
     async def run_async(self, query: str, **params) -> list[dict]:
         async with httpx.AsyncClient(timeout=30) as client:
@@ -79,7 +87,10 @@ class HydraClient:
                 raise HydraError(f"{e.response.status_code}: {e.response.text}") from e
             except httpx.RequestError as e:
                 raise HydraError(f"connection failed: {e}") from e
-        return _parse_response(resp.json())
+        records, bookmark = _parse_response(resp.json())
+        if bookmark:
+            self._last_bookmark = bookmark
+        return records
 
     def run_batch(self, query: str, rows: list[dict]) -> None:
         self.run(query, rows=rows)
