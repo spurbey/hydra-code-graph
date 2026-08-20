@@ -36,6 +36,7 @@ class FunctionRow:
     is_async: bool
     is_test: bool
     embed_text_hash: str = ""
+    visibility: str = "public"
 
 
 @dataclass
@@ -123,7 +124,8 @@ def write_functions(client: HydraClient, rows: list[FunctionRow]) -> None:
         "n.name = row.name, n.file_path = row.file_path, "
         "n.start_line = row.start_line, n.end_line = row.end_line, "
         "n.signature = row.signature, n.is_async = row.is_async, "
-        "n.is_test = row.is_test, n.embed_text_hash = row.embed_text_hash"
+        "n.is_test = row.is_test, n.embed_text_hash = row.embed_text_hash, "
+        "n.visibility = row.visibility"
     )
     for batch in _batched(rows):
         client.run_batch(q, [
@@ -138,6 +140,7 @@ def write_functions(client: HydraClient, rows: list[FunctionRow]) -> None:
                 "is_async": r.is_async,
                 "is_test": r.is_test,
                 "embed_text_hash": r.embed_text_hash,
+                "visibility": r.visibility,
             }
             for r in batch
         ])
@@ -419,24 +422,26 @@ class CoChangeEdge:
 
 
 def write_co_changes(client: HydraClient, edges: list[CoChangeEdge]) -> None:
+    """Co-change is symmetric — pass each unordered pair ONCE, this writes both directions.
+
+    Queries (get_co_changes, get_coupled_for_file) match outgoing edges only, so a
+    one-directional edge would be invisible to half of the pairs.
+    """
     q = (
         "UNWIND $rows AS row "
         "MATCH (a:Function {id: row.src}), (b:Function {id: row.tgt}) "
         "MERGE (a)-[r:CO_CHANGES {id: row.eid}]->(b) "
         "SET r.count = row.count, r.jaccard = row.jaccard, r.last_seen = row.last_seen"
     )
-    rows = [
-        {
-            "src": node_id(make_function_key(e.repo_id, e.func_a_qname)),
-            "tgt": node_id(make_function_key(e.repo_id, e.func_b_qname)),
-            "eid": edge_id(make_function_key(e.repo_id, e.func_a_qname), REL_CO_CHANGES,
-                           make_function_key(e.repo_id, e.func_b_qname)),
-            "count": e.count,
-            "jaccard": e.jaccard,
-            "last_seen": e.last_seen,
-        }
-        for e in edges
-    ]
+    rows = []
+    for e in edges:
+        ka = make_function_key(e.repo_id, e.func_a_qname)
+        kb = make_function_key(e.repo_id, e.func_b_qname)
+        props = {"count": e.count, "jaccard": e.jaccard, "last_seen": e.last_seen}
+        rows.append({"src": node_id(ka), "tgt": node_id(kb),
+                     "eid": edge_id(ka, REL_CO_CHANGES, kb), **props})
+        rows.append({"src": node_id(kb), "tgt": node_id(ka),
+                     "eid": edge_id(kb, REL_CO_CHANGES, ka), **props})
     for batch in _batched(rows):
         client.run_batch(q, batch)
 
@@ -453,6 +458,20 @@ def write_modifies_commit_function(client: HydraClient,
         for r, sha, _, qn in pairs
     ]
     _write_edges(client, REL_MODIFIES, "Commit", "Function", rows)
+
+
+def write_modifies_commit_file(client: HydraClient,
+                               pairs: list[tuple[str, str, str, str]]) -> None:
+    """pairs: (repo_id, commit_sha, repo_id, file_path)"""
+    rows = [
+        _edge_row(
+            node_id(make_commit_key(r, sha)),
+            node_id(make_file_key(r, fp)),
+            edge_id(make_commit_key(r, sha), REL_MODIFIES, make_file_key(r, fp)),
+        )
+        for r, sha, _, fp in pairs
+    ]
+    _write_edges(client, REL_MODIFIES, "Commit", "File", rows)
 
 
 def write_authored(client: HydraClient, pairs: list[tuple[str, str, str, str]]) -> None:

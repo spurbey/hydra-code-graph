@@ -97,13 +97,21 @@ class GraphQueries:
         )
         return rows[0]["n"] > 0 if rows else False
 
-    async def get_blast_radius(self, vid: int, max_depth: int = 3,
+    async def get_blast_radius(self, qualified_name: str, max_depth: int = 3,
                                max_results: int = 100) -> list[dict]:
+        """Functions that (transitively) call the given function.
+
+        Selects via `qualified_name` because MSpaths `sourceValues` must be a
+        literal string list (param-in-array is rejected by HydraDB) and node
+        ids are numeric. Counts paths client-side — `RETURN count(*)` after
+        `YIELD path` is rejected.
+        """
         depth = min(max_depth, 3)
         limit = min(max_results, 100)
         return await self._client.run_async(
             f"CALL algo.MSpaths({{"
-            f"  sourceLabel: 'Function', sourceProperty: 'id', sourceValues: [{vid}],"
+            f"  sourceLabel: 'Function', sourceProperty: 'qualified_name', "
+            f"  sourceValues: ['{qualified_name}'],"
             f"  relTypes: ['CALLS'], relDirection: 'incoming',"
             f"  maxLen: {depth}, pathCount: 5, resultLimit: {limit}"
             f"}}) YIELD path RETURN path"

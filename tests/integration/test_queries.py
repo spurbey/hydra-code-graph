@@ -130,3 +130,14 @@ def test_get_coupled_for_file(setup):
         "auth/service.py", exclude_files=["auth/validators.py"]
     ))
     assert all(c["file_path"] != "auth/validators.py" for c in coupled_excluded)
+
+    # CO_CHANGES is symmetric: the reverse direction must be queryable too
+    coupled_rev = asyncio.run(q.get_coupled_for_file("auth/validators.py", exclude_files=[]))
+    assert any(c["qualified_name"] == "auth.service.handle_reconnect" for c in coupled_rev)
+
+
+def test_get_blast_radius(setup):
+    _, q = setup
+    # handle_reconnect (auth/service.py) calls validate_session (auth/validators.py)
+    paths = asyncio.run(q.get_blast_radius("auth.validators.validate_session"))
+    assert len(paths) >= 1
