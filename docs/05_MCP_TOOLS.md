@@ -155,7 +155,7 @@ Q6: history
 
 Q7: has_dependents (1-hop only — NOT via MSpaths which cannot return count(*))
     MATCH (caller:Function)-[:CALLS]->(f:Function {id:$id})
-    RETURN count(caller) AS n
+    RETURN count(*) AS n
     LIMIT 1
 ```
 
