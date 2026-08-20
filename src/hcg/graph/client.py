@@ -21,6 +21,12 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
+def _parse_response(data: dict) -> list[dict]:
+    columns = data.get("columns", [])
+    rows = data.get("rows", [])
+    return [dict(zip(columns, (_unwrap(v) for v in row))) for row in rows]
+
+
 class HydraClient:
     def __init__(
         self,
@@ -38,22 +44,41 @@ class HydraClient:
         }
         self._cell_id = cell_id
 
-    def run(self, query: str, **params) -> list[dict]:
-        payload = {"cell_id": self._cell_id, "query": query}
+    def _payload(self, query: str, params: dict) -> dict:
+        p = {"cell_id": self._cell_id, "query": query}
         if params:
-            payload["parameters"] = params
+            p["parameters"] = params
+        return p
+
+    def run(self, query: str, **params) -> list[dict]:
         try:
-            resp = httpx.post(self._endpoint, json=payload, headers=self._headers, timeout=30)
+            resp = httpx.post(
+                self._endpoint,
+                json=self._payload(query, params),
+                headers=self._headers,
+                timeout=30,
+            )
             resp.raise_for_status()
         except httpx.HTTPStatusError as e:
             raise HydraError(f"{e.response.status_code}: {e.response.text}") from e
         except httpx.RequestError as e:
             raise HydraError(f"connection failed: {e}") from e
+        return _parse_response(resp.json())
 
-        data = resp.json()
-        columns = data.get("columns", [])
-        rows = data.get("rows", [])
-        return [dict(zip(columns, (_unwrap(v) for v in row))) for row in rows]
+    async def run_async(self, query: str, **params) -> list[dict]:
+        async with httpx.AsyncClient(timeout=30) as client:
+            try:
+                resp = await client.post(
+                    self._endpoint,
+                    json=self._payload(query, params),
+                    headers=self._headers,
+                )
+                resp.raise_for_status()
+            except httpx.HTTPStatusError as e:
+                raise HydraError(f"{e.response.status_code}: {e.response.text}") from e
+            except httpx.RequestError as e:
+                raise HydraError(f"connection failed: {e}") from e
+        return _parse_response(resp.json())
 
     def run_batch(self, query: str, rows: list[dict]) -> None:
         self.run(query, rows=rows)
