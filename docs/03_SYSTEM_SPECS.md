@@ -150,16 +150,19 @@ Each type is written as batched UNWIND MERGE (batch size: 100 nodes per HTTP req
 
 ```cypher
 UNWIND $rows AS row
-MERGE (n {id: row.vertex})
-SET n:Function, n.qualified_name = row.qualified_name,
-    n.name = row.name, n.file_path = row.file_path,
-    n.start_line = row.start_line, n.end_line = row.end_line,
-    n.signature = row.signature, n.is_async = row.is_async,
-    n.is_test = row.is_test, n.embed_text_hash = row.embed_text_hash
+MERGE (n {id: row.id})
+SET n:Function
+SET n.qualified_name = row.qualified_name,
+    n.name = row.name,
+    n.file_path = row.file_path,
+    n.start_line = row.start_line,
+    n.end_line = row.end_line,
+    n.signature = row.signature,
+    n.is_async = row.is_async,
+    n.is_test = row.is_test,
+    n.embed_text_hash = row.embed_text_hash
 ```
 
-`row.vertex` is the integer node ID. Label and all properties go on one `SET` statement —
-two separate `SET` statements are rejected by HydraDB (verified against live instance).
 Note: `embed_text_hash` is a string scalar. No embedding array is written to HydraDB.
 
 ### Stage 7 — HydraWriter Phase 2 (Edges)

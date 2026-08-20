@@ -217,18 +217,22 @@ with `is_test=true` property.
 
 ```cypher
 UNWIND $rows AS row
-MERGE (n {id: row.vertex})
-SET n:Function, n.qualified_name = row.qualified_name,
-    n.name = row.name, n.file_path = row.file_path,
-    n.start_line = row.start_line, n.end_line = row.end_line,
-    n.signature = row.signature, n.is_async = row.is_async,
+MERGE (n {id: row.id})
+SET n:Function
+SET n.qualified_name = row.qualified_name,
+    n.name = row.name,
+    n.file_path = row.file_path,
+    n.start_line = row.start_line,
+    n.end_line = row.end_line,
+    n.signature = row.signature,
+    n.is_async = row.is_async,
     n.is_test = row.is_test
 ```
 
 Rules:
-- MERGE pattern: `{id: row.vertex}` — the field in the row holding the integer ID
-- Label and all properties on one `SET` statement, comma-separated
-- Two separate SET statements are rejected: `"UNWIND vertex upsert requires MERGE by id followed by SET"` (verified against live HydraDB)
+- MERGE pattern: `{id: row.id}` only — nothing else
+- Label via `SET n:LabelName` after MERGE — not in the MERGE pattern
+- All properties via `SET n.prop = row.prop`
 - No arrays in properties — scalars only
 
 ### Edge Write — uniform MERGE-with-id for all edge types
