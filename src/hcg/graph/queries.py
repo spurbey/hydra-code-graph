@@ -112,32 +112,43 @@ class GraphQueries:
     async def get_functions_in_file(self, file_path: str) -> list[dict]:
         return await self._client.run_async(
             "MATCH (f:Function) WHERE f.file_path = $path "
-            "RETURN f.qualified_name AS qualified_name",
+            "RETURN f.id AS id, f.qualified_name AS qualified_name",
             path=file_path,
         )
 
     async def get_direct_dependents_for_file(self, file_path: str,
                                               exclude_files: list[str]) -> list[dict]:
-        """Find functions calling into a changed file, excluding functions in changed files."""
-        rows = await self.get_functions_in_file(file_path)
-        result = []
-        for row in rows:
-            vid = node_id(f"unknown:func:{row['qualified_name']}")
-            callers = await self.get_callers(vid)
-            for c in callers:
-                if c["file_path"] not in exclude_files:
-                    result.append(c)
-        return result
+        """Functions calling into a file, excluding functions in the changed files.
+
+        HydraDB has no `IN` operator, so this is keyed on the target's
+        `file_path` (a direct property) instead of a list of ids — one query
+        per changed file (03_SYSTEM_SPECS analyze_diff Traversal, Step 2).
+        """
+        rows = await self._client.run_async(
+            "MATCH (caller:Function)-[:CALLS]->(f:Function {file_path: $path}) "
+            "RETURN DISTINCT caller.id AS id, "
+            "caller.qualified_name AS qualified_name, caller.file_path AS file_path "
+            "LIMIT 50",
+            path=file_path,
+        )
+        return [r for r in rows if r["file_path"] not in exclude_files]
 
     async def get_coupled_for_file(self, file_path: str,
                                    exclude_files: list[str]) -> list[dict]:
-        """Find historically coupled functions not in the changed files."""
-        rows = await self.get_functions_in_file(file_path)
-        result = []
-        for row in rows:
-            vid = node_id(f"unknown:func:{row['qualified_name']}")
-            coupled = await self.get_co_changes(vid)
-            for c in coupled:
-                if c["file_path"] not in exclude_files:
-                    result.append(c)
-        return result
+        """Functions historically co-changing with a file, excluding changed files.
+
+        Keyed on the source's `file_path`, one query per changed file
+        (03_SYSTEM_SPECS analyze_diff Traversal, Step 3). CO_CHANGES edges
+        are only written when count >= 3 AND jaccard >= 0.2, so the WHERE is
+        a redundant-but-consistent guard matching get_co_changes.
+        """
+        rows = await self._client.run_async(
+            "MATCH (f:Function {file_path: $path})-[c:CO_CHANGES]->(g:Function) "
+            "WHERE c.count >= 3 AND c.jaccard >= 0.2 "
+            "RETURN g.id AS id, g.qualified_name AS qualified_name, "
+            "g.file_path AS file_path, c.count AS count, c.jaccard AS jaccard "
+            "ORDER BY c.jaccard DESC "
+            "LIMIT 20",
+            path=file_path,
+        )
+        return [r for r in rows if r["file_path"] not in exclude_files]

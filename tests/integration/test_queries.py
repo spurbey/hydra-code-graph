@@ -4,7 +4,10 @@ import asyncio
 import pytest
 from hcg.graph.client import HydraClient
 from hcg.graph.schema import node_id, make_function_key
-from hcg.graph.writer import FunctionRow, CallEdge, write_functions, write_calls
+from hcg.graph.writer import (
+    FunctionRow, CallEdge, CoChangeEdge,
+    write_functions, write_calls, write_co_changes,
+)
 from hcg.graph.queries import GraphQueries
 
 REPO = "test-queries"
@@ -95,3 +98,35 @@ def test_resolve_by_name_prefix(setup):
     _, q = setup
     results = asyncio.run(q.resolve_by_name_prefix("handle"))
     assert any(r["name"] == "handle_reconnect" for r in results)
+
+
+def test_get_direct_dependents_for_file(setup):
+    client, q = setup
+    # handle_reconnect (auth/service.py) calls validate_session (auth/validators.py)
+    deps = asyncio.run(q.get_direct_dependents_for_file(
+        "auth/validators.py", exclude_files=[]
+    ))
+    assert any(d["qualified_name"] == "auth.service.handle_reconnect" for d in deps)
+
+    # callers that live in a changed file are excluded
+    deps_excluded = asyncio.run(q.get_direct_dependents_for_file(
+        "auth/validators.py", exclude_files=["auth/service.py"]
+    ))
+    assert all(d["file_path"] != "auth/service.py" for d in deps_excluded)
+
+
+def test_get_coupled_for_file(setup):
+    client, q = setup
+    write_co_changes(client, [
+        CoChangeEdge(REPO, "auth.service.handle_reconnect",
+                     "auth.validators.validate_session", count=5, jaccard=0.5,
+                     last_seen="2026-08-01T00:00:00Z"),
+    ])
+    coupled = asyncio.run(q.get_coupled_for_file("auth/service.py", exclude_files=[]))
+    assert any(c["qualified_name"] == "auth.validators.validate_session" for c in coupled)
+    assert coupled[0]["jaccard"] == max(c["jaccard"] for c in coupled)
+
+    coupled_excluded = asyncio.run(q.get_coupled_for_file(
+        "auth/service.py", exclude_files=["auth/validators.py"]
+    ))
+    assert all(c["file_path"] != "auth/validators.py" for c in coupled_excluded)
