@@ -1,7 +1,7 @@
 import asyncio
 from hcg.mcp.deps import get_queries
 
-async def get_history(symbol: str, repo_id: str = "local") -> dict:
+async def get_history(symbol: str, repo_id: str = "hydra-code-graph") -> dict:
     """Recent commits modifying this function and open issues linked to those commits."""
     queries = get_queries()
     

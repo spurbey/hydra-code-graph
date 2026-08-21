@@ -1,7 +1,7 @@
 import asyncio
 from hcg.mcp.deps import get_queries
 
-async def get_context(symbol: str, repo_id: str = "local") -> dict:
+async def get_context(symbol: str, repo_id: str = "hydra-code-graph") -> dict:
     """Get rich, localized context (callers, callees, tests, community, recent changes) for a specific function."""
     queries = get_queries()
     

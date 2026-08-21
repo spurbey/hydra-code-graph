@@ -1,10 +1,8 @@
 from hcg.mcp.deps import get_queries, get_vectors
 
-async def search_codebase(query: str, repo_id: str = "local") -> list[dict]:
+async def search_codebase(query: str, repo_id: str = "hydra-code-graph") -> list[dict]:
     """Semantic vector search for functions. Use this first when you don't know the exact symbol name."""
     embedder, vector_index = get_vectors()
-    if not vector_index._keys:
-        return [{"error": "Vector index not loaded. Please run ingestion first."}]
         
     query_vec = embedder.embed([query])[0]
     results = vector_index.search(query_vec, k=10)

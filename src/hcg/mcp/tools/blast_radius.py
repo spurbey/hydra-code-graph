@@ -1,7 +1,7 @@
 from hcg.mcp.deps import get_queries
 from hcg.graph.queries import decode_ms_paths
 
-async def get_blast_radius(symbol: str, repo_id: str = "local") -> dict:
+async def get_blast_radius(symbol: str, repo_id: str = "hydra-code-graph") -> dict:
     """Find transitive dependents (up to 3 hops) to see what is impacted if you change this function."""
     queries = get_queries()
     
