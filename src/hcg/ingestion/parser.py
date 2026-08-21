@@ -127,3 +127,27 @@ class ASTParser:
         )
 
         return functions, calls
+
+    def parse_source(
+        self,
+        source: bytes | str,
+        repo_id: str,
+        rel_path: str,
+    ) -> tuple[list[FunctionNode], list[RawCall]]:
+        """Parse source held in memory using its repository-relative path."""
+        source_bytes = source.encode("utf-8") if isinstance(source, str) else source
+        tree = self._parser.parse(source_bytes)
+        path = Path(rel_path)
+        normalized = rel_path.replace("\\", "/")
+        is_test = (
+            path.name.startswith("test_")
+            or path.name.endswith("_test.py")
+            or "/tests/" in normalized
+        )
+        functions = self._plugin.extract_functions(
+            tree.root_node, source_bytes, rel_path, repo_id, is_test
+        )
+        calls = self._plugin.extract_calls(
+            tree.root_node, source_bytes, rel_path, repo_id
+        )
+        return functions, calls

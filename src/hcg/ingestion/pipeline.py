@@ -11,14 +11,14 @@ from hcg.graph.writer import (
     FileRow, FunctionRow, CommitRow, IssueRow, AuthorRow, PullRequestRow, CoChangeEdge,
     write_calls, write_contains_file_function, write_files, write_functions,
     write_commits, write_issues, write_authors, write_pull_requests,
-    write_authored, write_fixes, write_co_changes, write_modifies_commit_function, _write_edges, _edge_row
+    write_co_changes, _write_edges, _edge_row
 )
 from hcg.ingestion.parser import ASTParser
 from hcg.ingestion.resolver import CallResolver, build_import_map
 from hcg.ingestion.walker import FileWalker
 from hcg.languages.python import PythonPlugin
 from hcg.ingestion.manifest import write_manifest
-from hcg.graph.schema import make_function_key, node_id, edge_id
+from hcg.graph.schema import make_function_key, node_id
 from hcg.vectors import CodeEmbedder, CodeVectorIndex
 from hcg.ingestion.connectors import MockConnector, LocalGitConnector
 
@@ -43,6 +43,7 @@ class IngestionPipeline:
         db_url: str = "http://localhost:7474",
         embedder: CodeEmbedder | None = None,
         use_mock_connectors: bool = False,
+        max_commits: int = 500,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.repo_id = repo_id
@@ -50,6 +51,7 @@ class IngestionPipeline:
         self.embedder = embedder or CodeEmbedder()
         self.parser = ASTParser(PythonPlugin())
         self.use_mock_connectors = use_mock_connectors
+        self.max_commits = max_commits
 
     def run(self) -> None:
         print(f"Starting ingestion for {self.repo_path} ({self.repo_id})")
@@ -68,12 +70,14 @@ class IngestionPipeline:
         
         parsed_paths = []
         current_functions_dict = {}
-        
+        current_files = set()
+
         for fp, lang in source_files:
             if lang != "python":
                 continue
                 
             rel_path = str(fp.relative_to(self.repo_path).as_posix())
+            current_files.add(rel_path)
             fns, calls = self.parser.parse_file(fp, repo_id=self.repo_id, rel_path=rel_path)
             all_functions.extend(fns)
             all_raw_calls.extend(calls)
@@ -114,7 +118,12 @@ class IngestionPipeline:
             git_conn = LocalGitConnector(self.repo_id, self.repo_path, ast_parser=self.parser)
             if git_conn.is_available():
                 # We can't pass mock issues here because we are isolated
-                records = git_conn.fetch(max_items=500, ingested_issue_ids=ingested_issue_ids, current_functions_dict=current_functions_dict)
+                records = git_conn.fetch(
+                    max_items=self.max_commits,
+                    ingested_issue_ids=ingested_issue_ids,
+                    current_functions=current_functions_dict,
+                    current_files=current_files,
+                )
                 connector_records.extend(records)
 
         # Stage 5: Embedder
@@ -122,13 +131,6 @@ class IngestionPipeline:
         embed_texts = [fn.embed_text for fn in all_functions]
         entity_keys = [make_function_key(self.repo_id, fn.qualified_name) for fn in all_functions]
         
-        # We also need to embed Commits and Issues
-        for rec in connector_records:
-            if rec.node_type in ["Commit", "Issue"] and "embed_text_hash" in rec.properties:
-                text_to_embed = rec.properties.get("message", "") or (rec.properties.get("title", "") + " " + rec.properties.get("body", ""))
-                embed_texts.append(text_to_embed)
-                entity_keys.append(rec.properties["entity_key"])
-                
         vectors = self.embedder.embed(embed_texts)
         vector_index = CodeVectorIndex(self.repo_path / ".hcg" / "vectors")
         vector_index.build(entity_keys, vectors)
@@ -156,7 +158,7 @@ class IngestionPipeline:
         # Map Connector Nodes
         commit_rows, issue_rows, author_rows, pr_rows = [], [], [], []
         co_change_edges = []
-        generic_edges = [] # List of tuples: (rel_type, src_label, tgt_label, rows)
+        generic_edges = []
         
         for rec in connector_records:
             props = rec.properties
@@ -167,17 +169,17 @@ class IngestionPipeline:
             elif rec.node_type == "Author":
                 author_rows.append(AuthorRow(self.repo_id, props["email"], props["name"], props["username"]))
             elif rec.node_type == "PullRequest":
-                pr_rows.append(PullRequestRow(self.repo_id, props["source"], props["external_id"], props["title"], props["body"], props["state"], props["base_branch"], props["head_branch"], props["url"], props["merged_at"]))
+                pr_rows.append(PullRequestRow(self.repo_id, props["source"], props.get("number", props["external_id"].removeprefix("GH-PR-")), props["title"], props["body"], props["state"], props["base_branch"], props["head_branch"], props["url"], props["merged_at"]))
             
             for edge in rec.edges:
                 if edge.rel_type == "CO_CHANGES":
-                    co_change_edges.append(CoChangeEdge(self.repo_id, edge.source_id.split(":")[-1], edge.target_id.split(":")[-1], edge.properties["count"], edge.properties["jaccard"], edge.properties["last_seen"]))
-                elif edge.rel_type == "MODIFIES":
-                    pass # We will handle generic edges below
+                    source = edge.source_id.split(":func:", 1)[-1]
+                    target = edge.target_id.split(":func:", 1)[-1]
+                    co_change_edges.append(CoChangeEdge(self.repo_id, source, target, edge.properties["count"], edge.properties["jaccard"], edge.properties["last_seen"]))
                 
                 if edge.rel_type == "MODIFIES":
-                    # edge_id format: dograh:commit:sha:MODIFIES:dograh:func:qname
-                    generic_edges.append(("MODIFIES", "Commit", "Function", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
+                    target_label = "File" if ":file:" in edge.target_id else "Function"
+                    generic_edges.append(("MODIFIES", "Commit", target_label, _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
                 elif edge.rel_type == "AUTHORED":
                     generic_edges.append(("AUTHORED", "Author", "Commit", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
                 elif edge.rel_type == "FIXES":
