@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 
 from .sidecar import VectorSidecar
-from .embedder import DIMENSION
 
 try:
     import turbovec
@@ -23,7 +22,7 @@ def _vector_id(entity_key: str) -> int:
 
 
 class CodeVectorIndex:
-    def __init__(self, vector_dir: Path | str, dimension: int = DIMENSION) -> None:
+    def __init__(self, vector_dir: Path | str, dimension: int = 384) -> None:
         self.sidecar = VectorSidecar(vector_dir, dimension)
         self.index_path = self.sidecar.vector_dir / "code.turbovec"
         self._keys: list[str] = []

@@ -5,7 +5,6 @@ import click
 from hcg.ingestion.pipeline import IngestionPipeline
 from hcg.analysis.community import CommunityDetection
 from hcg.graph.client import HydraClient
-from hcg.vectors import CodeEmbedder
 
 @click.group()
 def cli():
@@ -18,8 +17,7 @@ def cli():
 @click.option('--max-commits', default=500, show_default=True, type=click.IntRange(min=1))
 @click.option('--db-url', envvar='HYDRADB_URL', default='http://localhost:7474', show_default=True)
 @click.option('--repo-id', default=None, help='Graph repository id. Defaults to directory name.')
-@click.option('--embedding-env', envvar='HCG_EMBEDDING_ENV', type=click.Path(exists=True, dir_okay=False))
-def ingest(repo_path, mock_connectors, max_commits, db_url, repo_id, embedding_env):
+def ingest(repo_path, mock_connectors, max_commits, db_url, repo_id):
     """Run the ingestion pipeline on a local repository."""
     repo_path = Path(repo_path).resolve()
     repo_id = repo_id or repo_path.name
@@ -29,7 +27,6 @@ def ingest(repo_path, mock_connectors, max_commits, db_url, repo_id, embedding_e
         repo_path=repo_path,
         repo_id=repo_id,
         db_url=db_url,
-        embedder=CodeEmbedder(env_path=embedding_env),
         use_mock_connectors=mock_connectors,
         max_commits=max_commits,
     )

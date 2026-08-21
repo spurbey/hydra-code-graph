@@ -128,7 +128,7 @@ class IngestionPipeline:
 
         # Stage 5: Embedder
         print("Stage 5: Embedder")
-        embed_texts = [self.embedder.prepare_text(fn.embed_text) for fn in all_functions]
+        embed_texts = [fn.embed_text for fn in all_functions]
         entity_keys = [make_function_key(self.repo_id, fn.qualified_name) for fn in all_functions]
         
         vectors = self.embedder.embed(embed_texts)
@@ -150,7 +150,7 @@ class IngestionPipeline:
                 signature=fn.signature,
                 is_async=fn.is_async,
                 is_test=fn.is_test,
-                embed_text_hash=_hash_text(self.embedder.prepare_text(fn.embed_text)),
+                embed_text_hash=_hash_text(fn.embed_text),
                 visibility=fn.visibility,
             ))
             contains_edges.append((self.repo_id, rel_path, self.repo_id, fn.qualified_name))

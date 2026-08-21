@@ -5,11 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .embedder import DIMENSION
-
 
 class VectorSidecar:
-    def __init__(self, vector_dir: Path | str, dimension: int = DIMENSION) -> None:
+    def __init__(self, vector_dir: Path | str, dimension: int = 384) -> None:
         self.vector_dir = Path(vector_dir)
         self.dimension = dimension
         self.vectors_path = self.vector_dir / "code.npy"
