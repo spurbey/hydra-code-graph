@@ -114,17 +114,16 @@ class IngestionPipeline:
                 for rec in records:
                     if rec.node_type == "Issue":
                         ingested_issue_ids.add(rec.node_id)
-        else:
-            git_conn = LocalGitConnector(self.repo_id, self.repo_path, ast_parser=self.parser)
-            if git_conn.is_available():
-                # We can't pass mock issues here because we are isolated
-                records = git_conn.fetch(
-                    max_items=self.max_commits,
-                    ingested_issue_ids=ingested_issue_ids,
-                    current_functions=current_functions_dict,
-                    current_files=current_files,
-                )
-                connector_records.extend(records)
+        
+        git_conn = LocalGitConnector(self.repo_id, self.repo_path, ast_parser=self.parser)
+        if git_conn.is_available():
+            records = git_conn.fetch(
+                max_items=self.max_commits,
+                ingested_issue_ids=ingested_issue_ids,
+                current_functions=current_functions_dict,
+                current_files=current_files,
+            )
+            connector_records.extend(records)
 
         # Stage 5: Embedder
         print("Stage 5: Embedder")
@@ -159,11 +158,13 @@ class IngestionPipeline:
         commit_rows, issue_rows, author_rows, pr_rows = [], [], [], []
         co_change_edges = []
         generic_edges = []
+        ingested_commit_keys = set()
         
         for rec in connector_records:
             props = rec.properties
             if rec.node_type == "Commit":
                 commit_rows.append(CommitRow(self.repo_id, props["sha"], props["message"], props["author_name"], props["author_email"], props["timestamp"], props.get("embed_text_hash", "")))
+                ingested_commit_keys.add(rec.node_id)
             elif rec.node_type == "Issue":
                 issue_rows.append(IssueRow(self.repo_id, props["source"], props["external_id"], props["title"], props["body"], props["state"], props["labels"], props["url"], props["created_at"], props["closed_at"], props.get("embed_text_hash", "")))
             elif rec.node_type == "Author":
@@ -185,7 +186,8 @@ class IngestionPipeline:
                 elif edge.rel_type == "FIXES":
                     generic_edges.append(("FIXES", "Commit", "Issue", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
                 elif edge.rel_type == "CONTAINS" and rec.node_type == "PullRequest":
-                    generic_edges.append(("CONTAINS", "PullRequest", "Commit", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
+                    if edge.target_id in ingested_commit_keys:
+                        generic_edges.append(("CONTAINS", "PullRequest", "Commit", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
                 elif edge.rel_type == "CLOSES" and rec.node_type == "PullRequest":
                     generic_edges.append(("CLOSES", "PullRequest", "Issue", _edge_row(node_id(edge.source_id), node_id(edge.target_id), node_id(edge.edge_id))))
 

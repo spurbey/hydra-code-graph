@@ -78,7 +78,6 @@ class MockConnector(ConnectorBase):
             }))
             issue_ids.add(key)
 
-        commit_ids = set(kwargs.get("commit_ids", ()))
         for pr in data.get("pull_requests", []):
             external_id = pr["external_id"]
             number = external_id.removeprefix("GH-PR-")
@@ -86,8 +85,7 @@ class MockConnector(ConnectorBase):
             edges: list[EdgeSpec] = []
             for sha in pr.get("commits", []):
                 commit_key = f"{self.repo_id}:commit:{sha}"
-                if commit_key in commit_ids:
-                    edges.append(EdgeSpec("CONTAINS", key, commit_key, f"{key}:CONTAINS:{commit_key}"))
+                edges.append(EdgeSpec("CONTAINS", key, commit_key, f"{key}:CONTAINS:{commit_key}"))
             for match in re.finditer(r"(?:closes|fixes|resolves)\s+#(\d+)", pr.get("body", ""), re.I):
                 issue_key = f"{self.repo_id}:issue:github:GH-{match.group(1)}"
                 if issue_key in issue_ids:
@@ -191,6 +189,11 @@ class LocalGitConnector(ConnectorBase):
                         changed_functions.add(qname)
                         target = f"{self.repo_id}:func:{qname}"
                         edges.append(EdgeSpec("MODIFIES", commit_key, target, f"{commit_key}:MODIFIES:{target}"))
+                for qname in set(old) - set(current):
+                    # Record deletion for co-change analysis; if node isn't in HEAD, Edge writing will silently ignore it.
+                    changed_functions.add(qname)
+                    target = f"{self.repo_id}:func:{qname}"
+                    edges.append(EdgeSpec("MODIFIES", commit_key, target, f"{commit_key}:MODIFIES:{target}"))
                 if new_path in current_files:
                     file_key = f"{self.repo_id}:file:{new_path}"
                     edges.append(EdgeSpec("MODIFIES", commit_key, file_key, f"{commit_key}:MODIFIES:{file_key}"))
