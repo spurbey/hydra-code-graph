@@ -16,6 +16,8 @@ from hcg.ingestion.resolver import CallResolver, build_import_map
 from hcg.ingestion.walker import FileWalker
 from hcg.languages.python import PythonPlugin
 from hcg.ingestion.manifest import write_manifest
+from hcg.graph.schema import make_function_key
+from hcg.vectors import CodeEmbedder, CodeVectorIndex
 
 
 def _hash_text(text: str) -> str:
@@ -32,10 +34,17 @@ def _hash_repo(file_paths: list[Path]) -> str:
     return m.hexdigest()
 
 class IngestionPipeline:
-    def __init__(self, repo_path: Path | str, repo_id: str, db_url: str = "http://localhost:7474") -> None:
+    def __init__(
+        self,
+        repo_path: Path | str,
+        repo_id: str,
+        db_url: str = "http://localhost:7474",
+        embedder: CodeEmbedder | None = None,
+    ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.repo_id = repo_id
         self.client = HydraClient(db_url)
+        self.embedder = embedder or CodeEmbedder()
         # Assuming Python only for now; TypeScript could be added later
         self.parser = ASTParser(PythonPlugin())
 
@@ -81,13 +90,17 @@ class IngestionPipeline:
         resolver = CallResolver(all_functions)
         call_edges = resolver.resolve(all_raw_calls, import_maps)
 
-        # Stage 4 & 5: ConnectorFetch & Embedder (Stubbed)
-        print("Stage 4 & 5: Connectors & Embedder (Stubbed)")
+        # Stage 4 & 5: ConnectorFetch & Embedder
+        print("Stage 4 & 5: Connectors & Embedder")
+        embed_texts = [fn.embed_text for fn in all_functions]
+        vectors = self.embedder.embed(embed_texts)
+        entity_keys = [make_function_key(self.repo_id, fn.qualified_name) for fn in all_functions]
+        vector_index = CodeVectorIndex(self.repo_path / ".hcg" / "vectors")
+        vector_index.build(entity_keys, vectors)
         
         function_rows = []
         contains_edges = []
         for fn in all_functions:
-            embed_text = fn.signature + "\n" + (fn.docstring or "")
             rel_path = Path(fn.file_path).as_posix()
             
             function_rows.append(FunctionRow(
@@ -100,7 +113,7 @@ class IngestionPipeline:
                 signature=fn.signature,
                 is_async=fn.is_async,
                 is_test=fn.is_test,
-                embed_text_hash=_hash_text(embed_text),
+                embed_text_hash=_hash_text(fn.embed_text),
                 visibility=fn.visibility,
             ))
             
