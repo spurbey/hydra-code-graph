@@ -9,7 +9,7 @@ from hcg.graph.schema import (
 from hcg.graph.writer import (
     FunctionRow, FileRow, CommitRow, CallEdge, CoChangeEdge,
     write_functions, write_files, write_commits, write_calls,
-    write_co_changes, write_modifies_commit_file,
+    write_co_changes, write_community_ids, write_modifies_commit_file,
 )
 
 REPO = "test-repo"
@@ -214,3 +214,29 @@ def test_write_co_changes_symmetric_idempotent(client):
     edges = _co_change_edges(client, "auth.service.handle_reconnect",
                              "auth.validators.validate_session")
     assert [e["count"] for e in edges] == [8]
+
+
+def test_write_community_ids(client):
+    fn = FunctionRow(
+        repo_id=REPO, qualified_name="auth.service.handle_reconnect",
+        name="handle_reconnect", file_path="auth/service.py",
+        start_line=10, end_line=30,
+        signature="async def handle_reconnect(self) -> bool",
+        is_async=True, is_test=False,
+    )
+    write_functions(client, [fn])
+    vid = node_id(make_function_key(REPO, fn.qualified_name))
+
+    write_community_ids(client, [{
+        "vid": vid,
+        "community_id": 2,
+        "community_label": "auth",
+        "cross_community_edge_count": 1,
+        "bridges_to": "validation",
+    }])
+
+    rows = client.run(
+        f"MATCH (f:Function {{id: {vid}}}) "
+        "RETURN f.community_id AS community_id, f.community_label AS community_label"
+    )
+    assert rows == [{"community_id": 2, "community_label": "auth"}]

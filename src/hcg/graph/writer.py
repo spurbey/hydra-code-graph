@@ -524,8 +524,9 @@ def write_community_ids(client: HydraClient, assignments: list[dict]) -> None:
     """
     q = (
         "UNWIND $rows AS row "
-        "MATCH (n:Function {id: row.vid}) "
-        "SET n.community_id = row.community_id, "
+        "MERGE (n {id: row.vid}) "
+        "SET n:Function, "
+        "n.community_id = row.community_id, "
         "n.community_label = row.community_label, "
         "n.cross_community_edge_count = row.cross_community_edge_count, "
         "n.bridges_to = row.bridges_to"
@@ -538,8 +539,8 @@ def write_community_ids_files(client: HydraClient, assignments: list[dict]) -> N
     """Same as above but for File nodes — separate batch required."""
     q = (
         "UNWIND $rows AS row "
-        "MATCH (n:File {id: row.vid}) "
-        "SET n.community_id = row.community_id, n.community_label = row.community_label"
+        "MERGE (n {id: row.vid}) "
+        "SET n:File, n.community_id = row.community_id, n.community_label = row.community_label"
     )
     for batch in _batched(assignments):
         client.run_batch(q, batch)
