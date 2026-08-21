@@ -1,5 +1,7 @@
-import click
+import json
 from pathlib import Path
+
+import click
 from hcg.ingestion.pipeline import IngestionPipeline
 from hcg.analysis.community import CommunityDetection
 from hcg.graph.client import HydraClient
@@ -39,12 +41,16 @@ def analyze():
 @analyze.command(name='community')
 @click.argument('repo_path', type=click.Path(exists=True, file_okay=False, dir_okay=True))
 @click.option('--db-url', envvar='HYDRADB_URL', default='http://localhost:7474', show_default=True)
-def analyze_community(repo_path, db_url):
+@click.option('--repo-id', default=None, help='Graph repository id. Defaults to directory name.')
+def analyze_community(repo_path, db_url, repo_id):
     """Run Leiden community detection and write back to HydraDB."""
+    repo_path = Path(repo_path).resolve()
+    repo_id = repo_id or repo_path.name
     print("Running Leiden community detection...")
     client = HydraClient(db_url)
     cd = CommunityDetection(client)
-    cd.run()
+    metrics = cd.run(repo_id)
+    print(json.dumps(metrics, sort_keys=True))
 
 
 if __name__ == '__main__':

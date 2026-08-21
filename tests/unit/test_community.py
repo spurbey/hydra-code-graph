@@ -1,6 +1,26 @@
 from hcg.analysis.community import CommunityDetection
 
 
+class RecordingClient:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, query, **params):
+        self.calls.append((query, params))
+        return []
+
+
+def test_run_scopes_queries_to_repo():
+    client = RecordingClient()
+
+    metrics = CommunityDetection(client).run("graphify")
+
+    assert metrics["function_count"] == 0
+    assert len(client.calls) == 2
+    assert all(params == {"prefix": "graphify:func:"} for _, params in client.calls)
+    assert all("STARTS WITH $prefix" in query for query, _ in client.calls)
+
+
 def test_detects_two_call_communities_and_an_isolate():
     functions = [
         {"id": 1, "name": "a", "qname": "one.a"},

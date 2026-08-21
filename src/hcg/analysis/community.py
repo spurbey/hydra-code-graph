@@ -19,14 +19,24 @@ class CommunityDetection:
     def __init__(self, client: HydraClient):
         self.client = client
 
-    def run(self, exclude_hubs_percentile: float = 95.0, resolution: float = 1.0) -> dict:
+    def run(
+        self,
+        repo_id: str,
+        exclude_hubs_percentile: float = 95.0,
+        resolution: float = 1.0,
+    ) -> dict:
+        prefix = f"{repo_id}:func:"
         functions = self.client.run(
             "MATCH (f:Function) "
-            "RETURN f.id AS id, f.name AS name, f.qualified_name AS qname"
+            "WHERE f.entity_key STARTS WITH $prefix "
+            "RETURN f.id AS id, f.name AS name, f.qualified_name AS qname",
+            prefix=prefix,
         )
         calls = self.client.run(
             "MATCH (a:Function)-[:CALLS]->(b:Function) "
-            "RETURN a.id AS src, b.id AS tgt"
+            "WHERE a.entity_key STARTS WITH $prefix "
+            "RETURN a.id AS src, b.id AS tgt",
+            prefix=prefix,
         )
         assignments, metrics = self.detect(
             functions,
