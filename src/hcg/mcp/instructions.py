@@ -31,4 +31,5 @@ You are interacting with a pre-indexed graph of a codebase. The tools provided t
 - `get_blast_radius`: Transitive dependents (who ultimately relies on this function).
 - `analyze_diff`: Historical coupling and direct dependents for a set of changed files.
 - `get_history`: Recent commits modifying this function and open issues linked to those commits.
+- `get_code_time_travel_diff`: Exact function diff from a local Git commit.
 """

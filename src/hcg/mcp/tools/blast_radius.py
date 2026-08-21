@@ -1,9 +1,10 @@
-from hcg.mcp.deps import get_queries
+from hcg.mcp.deps import get_queries, get_repo_id
 from hcg.graph.queries import decode_ms_paths
 
-async def get_blast_radius(symbol: str, repo_id: str = "hydra-code-graph") -> dict:
+async def get_blast_radius(symbol: str, repo_id: str | None = None) -> dict:
     """Find transitive dependents (up to 3 hops) to see what is impacted if you change this function."""
     queries = get_queries()
+    repo_id = repo_id or get_repo_id()
     
     if ":func:" in symbol:
         entity_key = symbol

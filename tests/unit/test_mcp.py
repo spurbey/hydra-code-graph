@@ -24,4 +24,4 @@ def test_mcp_instructions_drift():
 def test_mcp_server_initializes_with_instructions():
     assert mcp.name == "hydra-code-graph"
     assert mcp.instructions == HCG_INSTRUCTIONS
-    assert len(mcp._tool_manager.list_tools()) == 5
+    assert len(mcp._tool_manager.list_tools()) == 6

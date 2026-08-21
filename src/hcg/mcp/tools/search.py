@@ -1,8 +1,9 @@
-from hcg.mcp.deps import get_queries, get_vectors
+from hcg.mcp.deps import get_queries, get_repo_id, get_vectors
 
-async def search_codebase(query: str, repo_id: str = "hydra-code-graph") -> list[dict]:
+async def search_codebase(query: str, repo_id: str | None = None) -> list[dict]:
     """Semantic vector search for functions. Use this first when you don't know the exact symbol name."""
     embedder, vector_index = get_vectors()
+    repo_id = repo_id or get_repo_id()
         
     query_vec = embedder.embed([query])[0]
     results = vector_index.search(query_vec, k=10)

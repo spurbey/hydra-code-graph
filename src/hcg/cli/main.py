@@ -12,16 +12,21 @@ def cli():
 @cli.command()
 @click.argument('repo_path', type=click.Path(exists=True, file_okay=False, dir_okay=True))
 @click.option('--mock-connectors', is_flag=True, help="Use mock issues and PRs (for testing only).")
-def ingest(repo_path, mock_connectors):
+@click.option('--max-commits', default=500, show_default=True, type=click.IntRange(min=1))
+@click.option('--db-url', envvar='HYDRADB_URL', default='http://localhost:7474', show_default=True)
+@click.option('--repo-id', default=None, help='Graph repository id. Defaults to directory name.')
+def ingest(repo_path, mock_connectors, max_commits, db_url, repo_id):
     """Run the ingestion pipeline on a local repository."""
     repo_path = Path(repo_path).resolve()
-    repo_id = repo_path.name
+    repo_id = repo_id or repo_path.name
     
     print(f"Ingesting {repo_path} as {repo_id}...")
     pipeline = IngestionPipeline(
         repo_path=repo_path,
         repo_id=repo_id,
-        use_mock_connectors=mock_connectors
+        db_url=db_url,
+        use_mock_connectors=mock_connectors,
+        max_commits=max_commits,
     )
     pipeline.run()
 
@@ -33,20 +38,14 @@ def analyze():
 
 @analyze.command(name='community')
 @click.argument('repo_path', type=click.Path(exists=True, file_okay=False, dir_okay=True))
-def analyze_community(repo_path):
+@click.option('--db-url', envvar='HYDRADB_URL', default='http://localhost:7474', show_default=True)
+def analyze_community(repo_path, db_url):
     """Run Leiden community detection and write back to HydraDB."""
     print("Running Leiden community detection...")
-    client = HydraClient()
+    client = HydraClient(db_url)
     cd = CommunityDetection(client)
     cd.run()
 
-
-@analyze.command(name='cochange')
-@click.argument('repo_path', type=click.Path(exists=True, file_okay=False, dir_okay=True))
-def analyze_cochange(repo_path):
-    """Run co-change analysis."""
-    print("Co-change edges are generated during ingestion by the LocalGitConnector.")
-    pass
 
 if __name__ == '__main__':
     cli()
