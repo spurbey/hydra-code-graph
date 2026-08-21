@@ -91,7 +91,16 @@ class PythonPlugin:
 
         # Qualified Name
         # If we are inside a class, prefix with the class name
-        qualified_name = f"{class_name}.{name}" if class_name else name
+        path_str = str(file_path).replace("\\", "/")
+        if ":" in path_str or path_str.startswith("/"):
+            module_path = Path(file_path).stem
+        else:
+            module_path = path_str.removesuffix(".py").replace("/", ".")
+            
+        if class_name:
+            qualified_name = f"{module_path}.{class_name}.{name}"
+        else:
+            qualified_name = f"{module_path}.{name}"
 
         # is_async
         # The [async] token is the first child if the function is async
@@ -189,7 +198,18 @@ class PythonPlugin:
         elif node.type == "function_definition":
             name_node = node.child_by_field_name("name")
             name = _text(name_node, source_bytes) if name_node else "<unknown>"
-            qname = f"{class_name}.{name}" if class_name else name
+            
+            path_str = str(file_path).replace("\\", "/")
+            if ":" in path_str or path_str.startswith("/"):
+                module_path = Path(file_path).stem
+            else:
+                module_path = path_str.removesuffix(".py").replace("/", ".")
+                
+            if class_name:
+                qname = f"{module_path}.{class_name}.{name}"
+            else:
+                qname = f"{module_path}.{name}"
+                
             for child in node.children:
                 self._visit_for_calls(child, source_bytes, file_path, repo_id,
                                       class_name=class_name,

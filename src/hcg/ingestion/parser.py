@@ -99,6 +99,7 @@ class ASTParser:
         self,
         file_path: Path,
         repo_id: str,
+        rel_path: str | None = None,
     ) -> tuple[list[FunctionNode], list[RawCall]]:
         """Parse one source file and return discovered functions and calls."""
 
@@ -107,23 +108,22 @@ class ASTParser:
 
         # Build the full syntax tree in memory
         tree = self._parser.parse(source_bytes)
+        
+        path_for_names = rel_path if rel_path else str(file_path)
 
         # Determine if this is a test file
-        # We check the file name AND the directory name
-        path_str = str(file_path)
         is_test = (
             file_path.name.startswith("test_")
             or file_path.name.endswith("_test.py")
-            or "/tests/" in path_str
-            or "\\tests\\" in path_str
+            or "/tests/" in path_for_names.replace("\\", "/")
         )
 
         # Delegate to the plugin for language-specific extraction
         functions = self._plugin.extract_functions(
-            tree.root_node, source_bytes, file_path, repo_id, is_test
+            tree.root_node, source_bytes, path_for_names, repo_id, is_test
         )
         calls = self._plugin.extract_calls(
-            tree.root_node, source_bytes, file_path, repo_id
+            tree.root_node, source_bytes, path_for_names, repo_id
         )
 
         return functions, calls

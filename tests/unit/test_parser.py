@@ -21,8 +21,8 @@ def parser():
 def test_extracts_method_inside_class(parser):
     fns, _ = parser.parse_file(FIXTURES / "auth" / "service.py", repo_id="dograh")
     names = {fn.qualified_name for fn in fns}
-    assert "AuthService.handle_reconnect" in names
-    assert "AuthService.__init__" in names
+    assert "service.AuthService.handle_reconnect" in names
+    assert "service.AuthService.__init__" in names
 
 
 def test_function_fields(parser):
@@ -46,7 +46,7 @@ def test_module_level_function(parser):
     fns, _ = parser.parse_file(FIXTURES / "auth" / "validators.py", repo_id="dograh")
     assert len(fns) == 1
     fn = fns[0]
-    assert fn.qualified_name == "validate_session"
+    assert fn.qualified_name == "validators.validate_session"
     assert fn.is_async is False
     assert fn.docstring is not None
 
