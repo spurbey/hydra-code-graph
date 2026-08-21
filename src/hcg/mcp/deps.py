@@ -3,7 +3,7 @@ from pathlib import Path
 
 from hcg.graph.client import HydraClient
 from hcg.graph.queries import GraphQueries
-from hcg.vectors.embedder import CodeEmbedder
+from hcg.vectors.embedder import CodeEmbedder, DIMENSION
 from hcg.vectors.index import CodeVectorIndex
 
 _client = None
@@ -31,7 +31,7 @@ def get_vectors() -> tuple[CodeEmbedder, CodeVectorIndex]:
     if _embedder is None:
         _embedder = CodeEmbedder()
     if _vector_index is None:
-        _vector_index = CodeVectorIndex(get_repo_path() / ".hcg" / "vectors", dimension=384)
+        _vector_index = CodeVectorIndex(get_repo_path() / ".hcg" / "vectors", dimension=DIMENSION)
         try:
             _vector_index.load()
         except FileNotFoundError:

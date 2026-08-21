@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
+import httpx
 
-from hcg.vectors.embedder import CodeEmbedder
+from hcg.vectors.embedder import CodeEmbedder, DIMENSION, MAX_TEXT_CHARS
 from hcg.vectors.index import CodeVectorIndex
 from hcg.vectors.sidecar import VectorSidecar
 from hcg.ingestion.pipeline import IngestionPipeline, _hash_text
@@ -11,7 +12,7 @@ class FakeModel:
     def encode(self, texts, **kwargs):
         rows = []
         for text in texts:
-            row = np.zeros(384, dtype=np.float32)
+            row = np.zeros(DIMENSION, dtype=np.float32)
             row[0 if "first" in text else 1] = 1.0
             rows.append(row)
         return np.asarray(rows)
@@ -23,10 +24,37 @@ class FakeEmbedder:
 
     def embed(self, texts):
         self.texts = list(texts)
-        rows = np.zeros((len(texts), 384), dtype=np.float32)
+        rows = np.zeros((len(texts), DIMENSION), dtype=np.float32)
         for index, text in enumerate(texts):
-            rows[index, index % 384] = 1.0
+            rows[index, index % DIMENSION] = 1.0
         return rows
+
+    def prepare_text(self, text):
+        return text[:MAX_TEXT_CHARS]
+
+
+class FakeResponse:
+    def __init__(self, status_code, data=None):
+        self.status_code = status_code
+        self._data = data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            request = httpx.Request("POST", "https://example.test")
+            raise httpx.HTTPStatusError("error", request=request, response=self)
+
+    def json(self):
+        return self._data
+
+
+class FakeHttpClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.auth = []
+
+    def post(self, _url, headers, json):
+        self.auth.append(headers["Authorization"])
+        return self.responses.pop(0)
 
 
 class FakeClient:
@@ -51,7 +79,7 @@ def test_ingestion_writes_code_sidecar_and_exact_hash(tmp_path, monkeypatch):
 
     keys, vectors = VectorSidecar(tmp_path / ".hcg" / "vectors").load()
     assert keys == ["demo:func:sample.greet"]
-    assert vectors.shape == (1, 384)
+    assert vectors.shape == (1, DIMENSION)
     function_rows = [
         row for query, rows in client.batches
         if "n:Function" in query
@@ -63,8 +91,36 @@ def test_ingestion_writes_code_sidecar_and_exact_hash(tmp_path, monkeypatch):
 
 def test_embedder_batches_and_validates_output():
     vectors = CodeEmbedder(model=FakeModel()).embed(["first", "second"])
-    assert vectors.shape == (2, 384)
+    assert vectors.shape == (2, DIMENSION)
     assert np.allclose(np.linalg.norm(vectors, axis=1), 1.0)
+
+
+def test_cloud_embedder_rotates_on_rate_limit_and_preserves_order():
+    first = np.zeros(DIMENSION, dtype=np.float32)
+    second = np.zeros(DIMENSION, dtype=np.float32)
+    first[0] = 2.0
+    second[1] = 3.0
+    client = FakeHttpClient([
+        FakeResponse(429),
+        FakeResponse(200, {"data": [
+            {"index": 1, "embedding": second.tolist()},
+            {"index": 0, "embedding": first.tolist()},
+        ]}),
+    ])
+    embedder = CodeEmbedder(api_keys=["one", "two"], client=client)
+
+    vectors = embedder.embed(["first", "second"])
+
+    assert client.auth == ["Bearer one", "Bearer two"]
+    assert vectors[0, 0] == 1.0
+    assert vectors[1, 1] == 1.0
+
+
+def test_embedder_caps_text_before_encoding():
+    embedder = CodeEmbedder(model=FakeModel())
+    text = "x" * (MAX_TEXT_CHARS + 10)
+
+    assert len(embedder.prepare_text(text)) == MAX_TEXT_CHARS
 
 
 def test_sidecar_round_trip_and_validation(tmp_path):
